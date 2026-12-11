@@ -172,6 +172,18 @@ function sendAdmin(message) {
   });
 }
 
+// Report group(s): REPORT_GROUP_ID can hold one or more IDs (comma separated, "," or "，")
+function reportGroupIds() {
+  return String(REPORT_GROUP_ID || "").split(/[,，\s]+/).map(x => x.trim()).filter(Boolean);
+}
+
+function sendReportGroup(message) {
+  reportGroupIds().forEach(id => {
+    bot.sendMessage(id, message, { parse_mode: "Markdown" })
+      .catch(() => bot.sendMessage(id, message.replace(/[*_`]/g, "")).catch(e => console.error("Report group alert error:", id, e.message)));
+  });
+}
+
 function send(chatId, message, withKeyboard) {
   const opts = { parse_mode: "Markdown" };
   if (withKeyboard) opts.reply_markup = getMainKeyboard();
@@ -453,9 +465,11 @@ setInterval(async () => {
 
         // Send report to the dedicated reports group (or fall back to admins)
         if (REPORT_GROUP_ID) {
-          await bot.sendDocument(REPORT_GROUP_ID, result.filepath, { caption }).catch((e) => {
-            console.error("Report send to group error:", e.message);
-          });
+          for (const gid of reportGroupIds()) {
+            await bot.sendDocument(gid, result.filepath, { caption }).catch((e) => {
+              console.error("Report send to group error:", gid, e.message);
+            });
+          }
           // Also send to super admin (you) for monitoring
           if (SUPER_ADMIN_ID) {
             await bot.sendDocument(SUPER_ADMIN_ID, result.filepath, { caption }).catch(() => {});
@@ -479,7 +493,7 @@ setInterval(async () => {
       } else {
         // No records case
         if (REPORT_GROUP_ID) {
-          bot.sendMessage(REPORT_GROUP_ID, `📊 *DAILY REPORT — ${today}*\n\nNo staff records today.`, { parse_mode: "Markdown" }).catch(() => {});
+          sendReportGroup(`📊 *DAILY REPORT — ${today}*\n\nNo staff records today.`);
         } else {
           sendAdmin(`📊 *DAILY REPORT — ${today}*\n\nNo staff records today.`);
         }
@@ -717,17 +731,17 @@ bot.onText(/\/testreport/, async (msg) => {
   }
 
   try {
-    await bot.sendMessage(msg.chat.id, `⏳ Testing report send to group ${REPORT_GROUP_ID}...`);
+    await bot.sendMessage(msg.chat.id, `⏳ Testing report send to group ${reportGroupIds()[0]}...`);
 
     const result = generateTxtFile();
     if (!result) {
       // Send a test message even if no records
-      await bot.sendMessage(REPORT_GROUP_ID, `📊 *TEST REPORT — ${nowCambodiaDateStr()}*\n\nNo staff records yet.\n\n(This is a test — regular reports send at ${REPORT_LOC_HOUR}:${String(REPORT_LOC_MIN).padStart(2,"0")} ${COUNTRY} daily.)`, { parse_mode: "Markdown" });
+      await bot.sendMessage(reportGroupIds()[0], `📊 *TEST REPORT — ${nowCambodiaDateStr()}*\n\nNo staff records yet.\n\n(This is a test — regular reports send at ${REPORT_LOC_HOUR}:${String(REPORT_LOC_MIN).padStart(2,"0")} ${COUNTRY} daily.)`, { parse_mode: "Markdown" });
       return bot.sendMessage(msg.chat.id, "✅ Test message sent to reports group (no data available).");
     }
 
     const caption = `📊 TEST REPORT — ${result.camDate}\nTotal: ${result.staffCount} staff\n🕐 ${nowCambodiaStr()} ${COUNTRY}`;
-    await bot.sendDocument(REPORT_GROUP_ID, result.filepath, { caption });
+    await bot.sendDocument(reportGroupIds()[0], result.filepath, { caption });
     fs.unlink(result.filepath, () => {});
 
     bot.sendMessage(msg.chat.id, "✅ Test report sent successfully to reports group!");
@@ -825,6 +839,13 @@ bot.on("message", (msg) => {
       const startTimeStr = `${String(WORK_START_CAM_HOUR).padStart(2,"0")}:${String(WORK_START_CAM_MIN).padStart(2,"0")}`;
       msg2 += `\n\n🚨 ${mention} *迟到 ${minsLate} 分钟 / LATE by ${minsLate} min!*\n⏰ 应在 ${startTimeStr} 上班`;
       sendAdmin(`🚨 *LATE ARRIVAL / 迟到*\n\n👤 Staff: ${session.name}\n⏰ Clock-in: ${camTime} ${COUNTRY}\n📌 Should start: ${startTimeStr}\n⏱ Late by: *${minsLate} minute(s)*`);
+      sendReportGroup(
+        `🚨 *迟到 / LATE ARRIVAL*\n\n` +
+        `👤 ${session.name}\n` +
+        `⏰ 上班 Clock-in: \`${camTime}\` ${COUNTRY}\n` +
+        `📌 应上班 Should start: ${startTimeStr}\n` +
+        `⏱ 迟到 Late by: *${minsLate} 分钟 min*`
+      );
     }
     send(chatId, msg2, true);
   }
@@ -863,6 +884,14 @@ bot.on("message", (msg) => {
         `⏱ Worked: ${earlyCheck.workedHours.toFixed(1)}h (needs ${MIN_WORK_HOURS}h)\n` +
         `📌 Should work until: ${endTimeStr}\n` +
         `📝 Reason: ${earlyCheck.reason}`
+      );
+      sendReportGroup(
+        `🚨 *提早下班 / EARLY CLOCK-OUT*\n\n` +
+        `👤 ${session.name}\n` +
+        `⏰ 上班 Clock-in: \`${session.clockInTime || "—"}\`\n` +
+        `🔴 下班 Clock-out: \`${camTime}\` ${COUNTRY}\n` +
+        `💼 工作 Worked: *${earlyCheck.workedHours.toFixed(1)}h* (需要 needs ${MIN_WORK_HOURS}h)\n` +
+        `📌 应工作到 Should work until: ${endTimeStr}`
       );
     }
 
@@ -983,6 +1012,14 @@ bot.on("message", (msg) => {
         `⏱ Away: ${formatDuration(awayDuration)} (limit: ${formatDuration(dispLimitMs)})\n` +
         `⚠️ Over by: ${formatDuration(awayDuration - dispLimitMs)}\n` +
         `🕐 ${camTime} ${COUNTRY}`
+      );
+      sendReportGroup(
+        `⚠️ *休息超时算迟到 / BREAK OVERTIME*\n\n` +
+        `👤 ${session.name}\n` +
+        `📍 来自 From: ${fromBreak}\n` +
+        `⏱ 离开 Away: ${formatDuration(awayDuration)} (限制 limit ${formatDuration(dispLimitMs)})\n` +
+        `⚠️ 超时 Over by: *${formatDuration(awayDuration - dispLimitMs)}*\n` +
+        `🕐 回座 Back: \`${camTime}\` ${COUNTRY}`
       );
     }
     send(chatId, msg2, true);
