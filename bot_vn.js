@@ -187,6 +187,14 @@ function sendAdmin(message) {
   });
 }
 
+// Send a message to the report group (late alerts etc.), if REPORT_GROUP_ID is set
+function sendReportGroup(message) {
+  if (!REPORT_GROUP_ID) return;
+  bot.sendMessage(REPORT_GROUP_ID, message, { parse_mode: "Markdown" }).catch(() => {
+    bot.sendMessage(REPORT_GROUP_ID, message.replace(/[*`]/g, "").replace(/\\/g, "")).catch((e) => console.error("Report group send error:", e.message));
+  });
+}
+
 function send(chatId, message, withKeyboard) {
   const opts = { parse_mode: "Markdown" };
   if (withKeyboard) opts.reply_markup = getMainKeyboard();
@@ -530,6 +538,14 @@ bot.onText(/^\/start(@\w+)?$/, (msg, match) => {
   );
 });
 
+// ─── /chatid (admins: shows this chat's ID, to set REPORT_GROUP_ID) ─────────
+bot.onText(/^\/chatid(@\w+)?$/, (msg, match) => {
+  if (!forMe(match)) return;
+  if (!isAdmin(msg.from.id)) return;
+  console.log(`🆔 /chatid in "${msg.chat.title || msg.chat.type}": ${msg.chat.id}`);
+  bot.sendMessage(msg.chat.id, `🆔 Chat ID: \`${msg.chat.id}\``, { parse_mode: "Markdown" }).catch(() => {});
+});
+
 // ─── /adminlog ─────────────────────────────────────────────────────────────
 bot.onText(/^\/adminlog(@\w+)?$/, (msg, match) => {
   if (!forMe(match)) return;
@@ -825,6 +841,7 @@ bot.on("message", (msg) => {
       const startTimeStr = `${String(WORK_START_CAM_HOUR).padStart(2,"0")}:${String(WORK_START_CAM_MIN).padStart(2,"0")}`;
       msg2 += `\n\n🚨 ${mention} *迟到 ${minsLate} 分钟 / LATE by ${minsLate} min!*\n⏰ 应在 ${startTimeStr} 上班`;
       sendAdmin(`🚨 *LATE ARRIVAL / 迟到*\n\n👤 Staff: ${esc(session.name)}\n⏰ Clock-in: ${camTime} ${COUNTRY}\n📌 Should start: ${startTimeStr}\n⏱ Late by: *${minsLate} minute(s)*`);
+      sendReportGroup(`🚨 *迟到 / LATE ARRIVAL*\n\n👤 ${esc(session.name)}\n⏰ 上班 Clock-in: \`${camTime}\` ${COUNTRY}\n📌 应上班 Should start: ${startTimeStr}\n⏱ 迟到 Late by: *${minsLate} 分钟 min*`);
     }
     send(chatId, msg2, true);
   }
@@ -995,6 +1012,14 @@ bot.on("message", (msg) => {
         `⏱ Away: ${formatDuration(awayDuration)} (limit: ${formatDuration(dispLimitMs)})\n` +
         `⚠️ Over by: ${formatDuration(awayDuration - dispLimitMs)}\n` +
         `🕐 ${camTime} ${COUNTRY}`
+      );
+      sendReportGroup(
+        `⚠️ *休息超时算迟到 / BREAK OVERTIME*\n\n` +
+        `👤 ${esc(session.name)}\n` +
+        `📍 ${fromBreak}\n` +
+        `⏱ 离开 Away: ${formatDuration(awayDuration)} (限制 limit: ${formatDuration(dispLimitMs)})\n` +
+        `⚠️ 超时 Over by: *${formatDuration(awayDuration - dispLimitMs)}*\n` +
+        `🕐 回座 Back: \`${camTime}\` ${COUNTRY}`
       );
     }
     send(chatId, msg2, true);
