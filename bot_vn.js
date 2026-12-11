@@ -886,6 +886,14 @@ bot.on("message", (msg) => {
         `📌 Should work until: ${endTimeStr}\n` +
         `📝 Reason: ${earlyCheck.reason}`
       );
+      sendReportGroup(
+        `🚨 *提早下班 / EARLY CLOCK-OUT*\n\n` +
+        `👤 ${esc(session.name)}\n` +
+        `⏰ 上班 Clock-in: \`${session.clockInTime || "—"}\`\n` +
+        `🔴 下班 Clock-out: \`${camTime}\` ${COUNTRY}\n` +
+        `💼 工作 Worked: *${earlyCheck.workedHours.toFixed(1)}h* (需要 needs ${MIN_WORK_HOURS}h)\n` +
+        `📌 应工作到 Should work until: ${endTimeStr}`
+      );
     }
 
     send(chatId, msg2, true);
